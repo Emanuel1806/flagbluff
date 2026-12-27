@@ -1,0 +1,10 @@
+{
+  "name": "Flagbluff — Mobile Card CTF",
+  "short_name": "Flagbluff",
+  "description": "Fast portrait-mode card and bluff Capture the Flag game.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#141821",
+  "theme_color": "#141821"
+}

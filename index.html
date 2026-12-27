@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="description" content="Flagbluff — a snappy mobile card & bluff Capture the Flag game. Outsmart your rival with secret cards, grab the flag, and race it home." />
+  <meta name="theme-color" content="#141821" />
+  <title>Flagbluff — Mobile Card CTF</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- ==================== HOME / START SCREEN ==================== -->
+  <main id="homeScreen" class="app-shell home-screen anim-pop">
+    <!-- Live Preview Stadium Header -->
+    <div class="pitch pitch-hero" aria-hidden="true">
+      <div class="pitch-chalk-start"></div>
+      <div class="pitch-chalk-mid"></div>
+      <div class="pitch-chalk-end"></div>
+
+      <div class="hero-flag">
+        <svg width="46" height="62" viewBox="0 0 46 62">
+          <ellipse cx="14" cy="57" rx="9" ry="3.5" fill="rgba(0,0,0,0.32)" />
+          <line x1="14" y1="8" x2="14" y2="56" stroke="#f8fafc" stroke-width="3.5" stroke-linecap="round" />
+          <circle cx="14" cy="8" r="3.5" fill="#facc15" />
+          <path class="flag-cloth" d="M16 11 H42 L35 20 L42 29 H16 Z" fill="#facc15" stroke="#ca8a04" stroke-width="1.5" />
+        </svg>
+      </div>
+
+      <div id="heroBlue" class="char-actor char-idle" style="left: 24%; top: 56%;"></div>
+      <div id="heroRed" class="char-actor char-idle" style="left: 76%; top: 56%; transform: translate(-50%,-50%) scaleX(-1);"></div>
+    </div>
+
+    <div class="home-title-group">
+      <h1 class="home-title">FLAGBLUFF</h1>
+      <p class="home-subtitle">
+        Play secret cards to move your runner, grab the flag, and race it home first.
+      </p>
+    </div>
+
+    <button id="btnStartGame" type="button" class="btn-primary btn-hero play-glow">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <polygon points="6 4 20 12 6 20 6 4" />
+      </svg>
+      PLAY
+    </button>
+
+    <div class="panel setup-panel">
+      <div class="grid-2">
+        <button data-home-mode="ai" type="button" class="option-btn home-mode">vs AI</button>
+        <button data-home-mode="local" type="button" class="option-btn home-mode">2-Player (1 Phone)</button>
+      </div>
+      <div id="homeDiffRow" class="grid-3">
+        <button data-home-diff="easy" type="button" class="option-btn option-sm home-diff">Easy</button>
+        <button data-home-diff="smart" type="button" class="option-btn option-sm home-diff">Smart</button>
+        <button data-home-diff="ruthless" type="button" class="option-btn option-sm home-diff">Hard</button>
+      </div>
+      <div class="grid-3">
+        <button data-home-goal="1" type="button" class="option-btn option-sm home-goal">1 Flag</button>
+        <button data-home-goal="2" type="button" class="option-btn option-sm home-goal">First to 2</button>
+        <button data-home-goal="3" type="button" class="option-btn option-sm home-goal">First to 3</button>
+      </div>
+    </div>
+
+    <div class="home-links">
+      <button id="btnHomeGuide" type="button" class="link-btn">Card Rules (?)</button>
+      <span class="dot-sep">•</span>
+      <button id="btnHomeOnline" type="button" class="link-btn link-online">
+        <span class="status-dot"></span>
+        Online Room (Preview)
+      </button>
+    </div>
+  </main>
+
+  <!-- ==================== ACTIVE GAME SCREEN ==================== -->
+  <main id="gameScreen" class="app-shell game-screen hidden">
+    <header class="topbar">
+      <button id="btnBackHome" type="button" class="chip-btn">← Menu</button>
+
+      <div class="score-pill">
+        <span id="scoreP1Label" class="team-blue">YOU</span>
+        <span id="scoreText" class="score-nums">0 – 0</span>
+        <span id="scoreP2Label" class="team-red">AI</span>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btnGuide" type="button" class="icon-btn" title="Card Rules">?</button>
+        <button id="btnMute" type="button" class="icon-btn" title="Toggle Sound">
+          <svg id="iconSoundOn" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+          </svg>
+          <svg id="iconSoundOff" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            <line x1="23" y1="9" x2="17" y2="15" />
+            <line x1="17" y1="9" x2="23" y2="15" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="arena-section">
+      <div class="arena-labels">
+        <span>START</span>
+        <span class="flag-label">⚑ GRAB FLAG (4)</span>
+        <span>SCORE (8)</span>
+      </div>
+
+      <div id="arenaPitch" class="pitch pitch-arena">
+        <div class="pitch-chalk-start"></div>
+        <div class="pitch-chalk-mid"></div>
+        <div class="pitch-chalk-end"></div>
+        <div class="pitch-lane-div"></div>
+
+        <div class="goal-mark goal-top" aria-hidden="true">🏁</div>
+        <div class="goal-mark goal-bottom" aria-hidden="true">🏁</div>
+
+        <div id="laneRivalTag" class="lane-tag lane-tag-top">RIVAL · 0/8</div>
+        <div id="laneYouTag" class="lane-tag lane-tag-bottom">YOU · 0/8</div>
+
+        <div id="p2FlagPole" class="center-flag center-flag-top">
+          <svg width="32" height="44" viewBox="0 0 32 44">
+            <ellipse cx="9" cy="40" rx="6" ry="2.5" fill="rgba(0,0,0,0.3)" />
+            <line x1="9" y1="5" x2="9" y2="39" stroke="#f8fafc" stroke-width="2.5" stroke-linecap="round" />
+            <circle cx="9" cy="5" r="2.6" fill="#facc15" />
+            <path class="flag-cloth" d="M10.5 7.5 H28 L23 13.5 L28 19.5 H10.5 Z" fill="#f87171" stroke="#b91c1c" stroke-width="1.2" />
+          </svg>
+        </div>
+
+        <div id="p1FlagPole" class="center-flag center-flag-bottom">
+          <svg width="32" height="44" viewBox="0 0 32 44">
+            <ellipse cx="9" cy="40" rx="6" ry="2.5" fill="rgba(0,0,0,0.3)" />
+            <line x1="9" y1="5" x2="9" y2="39" stroke="#f8fafc" stroke-width="2.5" stroke-linecap="round" />
+            <circle cx="9" cy="5" r="2.6" fill="#facc15" />
+            <path class="flag-cloth" d="M10.5 7.5 H28 L23 13.5 L28 19.5 H10.5 Z" fill="#facc15" stroke="#ca8a04" stroke-width="1.2" />
+          </svg>
+        </div>
+
+        <div id="p2Actor" class="char-actor char-idle" style="left: 9%; top: 27%;"></div>
+        <div id="p1Actor" class="char-actor char-idle" style="left: 9%; top: 75%;"></div>
+      </div>
+
+      <div id="restingNotice" class="resting-notice hidden">
+        <span id="restingText"></span>
+      </div>
+    </section>
+
+    <section class="panel clash-strip">
+      <div class="flip-stage mini-slot">
+        <div id="p1FlipCard" class="flip-card">
+          <div class="flip-face face-down">
+            <span id="p1SlotLabel">YOU</span>
+            <span id="p1ReadyDot" class="ready-dot dot-blue hidden"></span>
+          </div>
+          <div id="p1CardBack" class="flip-face flip-back"></div>
+        </div>
+      </div>
+
+      <div id="verdictBox" class="verdict-box">
+        <div id="roundBadge" class="round-badge">Round 1</div>
+        <div id="verdictTitle" class="verdict-title">Pick a card below</div>
+        <div id="verdictDetail" class="verdict-detail">Tap a move to preview on your runner</div>
+      </div>
+
+      <div class="flip-stage mini-slot">
+        <div id="p2FlipCard" class="flip-card">
+          <div class="flip-face face-down">
+            <span id="p2SlotLabel">AI</span>
+            <span id="p2ReadyDot" class="ready-dot dot-red hidden"></span>
+          </div>
+          <div id="p2CardBack" class="flip-face flip-back"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="controls-section">
+      <div id="handGrid" class="hand-grid"></div>
+      <button id="btnPlayCard" type="button" class="btn-primary btn-play" disabled>
+        <span id="btnPlayText">TAP A CARD ABOVE</span>
+      </button>
+    </section>
+  </main>
+
+  <!-- ==================== PASS & PLAY CURTAIN ==================== -->
+  <div id="passCurtain" class="modal-backdrop hidden">
+    <div class="modal-card modal-center anim-pop">
+      <h2 class="modal-title">Pass phone to Player 2</h2>
+      <p class="modal-text">Player 1’s move is hidden.</p>
+      <button id="btnPassReady" type="button" class="btn-primary btn-modal">
+        I’m Player 2 — Show Cards
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== MATCH OVER MODAL ==================== -->
+  <div id="matchModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-center anim-pop">
+      <h2 id="matchTitle" class="match-title">YOU WIN!</h2>
+      <p id="matchStats" class="modal-text">2 – 0 captures</p>
+      <div class="modal-actions">
+        <button id="btnRematch" type="button" class="btn-primary btn-modal flex-1">PLAY AGAIN</button>
+        <button id="btnMatchMenu" type="button" class="btn-secondary btn-modal">Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== RULES MODAL ==================== -->
+  <div id="guideModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-scroll anim-pop">
+      <div class="modal-header">
+        <h2 class="modal-title">Card Rules</h2>
+        <button id="btnCloseGuide" type="button" class="close-btn">✕</button>
+      </div>
+      <p class="modal-text">
+        Each card beats <strong>2</strong>, loses to <strong>2</strong>, and ties itself. Your last card rests for <strong>1 round</strong>.
+      </p>
+      <div id="guideList" class="guide-list"></div>
+      <div class="goal-box">
+        <div class="goal-box-title">Goal</div>
+        <div>• Run to tile <strong>4</strong> to grab the flag onto your back.</div>
+        <div>• Run to tile <strong>8</strong> to score!</div>
+        <div>• Knocked below <strong>4</strong>? You drop the flag!</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== ONLINE ROOM PREVIEW MODAL ==================== -->
+  <div id="onlineModal" class="modal-backdrop hidden">
+    <div class="modal-card anim-pop">
+      <div class="modal-header">
+        <h2 class="modal-title">Online Room Code</h2>
+        <button id="btnCloseOnline" type="button" class="close-btn">✕</button>
+      </div>
+      <div class="notice-warning">
+        <strong>UI Preview:</strong> Connecting two phones live needs a small backend (PartyKit, Supabase Realtime, or Firebase).
+      </div>
+      <div class="room-box">
+        <div class="modal-text">Share this code</div>
+        <div id="roomCodeDisplay" class="room-code">K7Q2</div>
+        <div class="room-actions">
+          <button id="btnNewCode" type="button" class="chip-btn">New</button>
+          <button id="btnCopyCode" type="button" class="btn-primary btn-sm">Copy Link</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ordered classic scripts so index.html works both via file:// and any web host -->
+  <script src="src/cards.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/ai.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>
