@@ -1,19 +1,42 @@
 (function (app) {
-  const { CARD_ORDER, CARDS, resolvePair, runnerSVG, sfx, toggleMute, chooseAIMove } = app;
+  const { CARD_ORDER, CARDS, resolvePair, runnerSVG, sfx, audio, chooseAIMove, online } = app;
 
   const state = {
-    mode: 'ai',
+    mode: 'ai',      // 'ai' | 'local' | 'online'
     diff: 'smart',
     goal: 2,
     round: 1,
-    phase: 'pick1',
+    phase: 'pick1',  // 'pick1' | 'pass' | 'pick2' | 'waiting' | 'reveal' | 'over'
     pendingCapture: false,
     p1: { pos: 0, score: 0, lastCard: null, picked: null, history: [] },
     p2: { pos: 0, score: 0, lastCard: null, picked: null, history: [] },
     selected: null
   };
 
+  // Used strictly by Host during online mode to keep both picks secret until reveal
+  const net = {
+    hostPicked: null,
+    guestPicked: null,
+    roomGoal: 2
+  };
+
   const el = (id) => document.getElementById(id);
+
+  function syncAudioUI() {
+    const sfxMuted = audio.isSfxMuted();
+    const musicMuted = audio.isMusicMuted();
+    el('iconSoundOn').classList.toggle('hidden', sfxMuted);
+    el('iconSoundOff').classList.toggle('hidden', !sfxMuted);
+    el('iconMusic').classList.toggle('is-muted', musicMuted);
+    el('homeMusicLabel').textContent = musicMuted ? 'Music Off' : 'Music On';
+    el('btnHomeMusic').classList.toggle('is-muted', musicMuted);
+    el('btnMusic').classList.toggle('is-muted', musicMuted);
+  }
+
+  function unlockAudio() {
+    audio.unlock();
+    syncAudioUI();
+  }
 
   function posToLeftPct(pos) {
     return 9 + (Math.max(0, Math.min(8, pos)) / 8) * 82;
@@ -78,7 +101,7 @@
 
   function renderHand() {
     const active = state.phase === 'pick2' ? state.p2 : state.p1;
-    const locked = state.phase === 'reveal' || state.phase === 'pass' || state.phase === 'over';
+    const locked = state.phase === 'reveal' || state.phase === 'pass' || state.phase === 'waiting' || state.phase === 'over';
     const grid = el('handGrid');
 
     grid.innerHTML = CARD_ORDER.map((id) => {
@@ -104,6 +127,12 @@
     const btn = el('btnPlayCard');
     const txt = el('btnPlayText');
 
+    if (state.phase === 'waiting') {
+      btn.disabled = true;
+      btn.classList.remove('play-glow');
+      txt.textContent = 'WAITING FOR FRIEND…';
+      return;
+    }
     if (state.phase === 'reveal') {
       btn.disabled = false;
       btn.classList.add('play-glow');
@@ -129,20 +158,30 @@
 
   function renderAll(previewFx = null) {
     const local = state.mode === 'local';
+    const isOnline = state.mode === 'online';
+
     el('scoreP1Label').textContent = local ? 'P1' : 'YOU';
-    el('scoreP2Label').textContent = local ? 'P2' : 'AI';
+    el('scoreP2Label').textContent = local ? 'P2' : (isOnline ? 'FRIEND' : 'AI');
     el('scoreText').textContent = `${state.p1.score} – ${state.p2.score}`;
     el('roundBadge').textContent = `Round ${state.round}`;
 
-    el('laneRivalTag').textContent = `${local ? 'P2' : 'RIVAL'} · ${state.p2.pos}/8${state.p2.pos >= 4 ? ' ⚑' : ''}`;
+    const rivalName = local ? 'P2' : (isOnline ? 'FRIEND' : 'RIVAL');
+    el('laneRivalTag').textContent = `${rivalName} · ${state.p2.pos}/8${state.p2.pos >= 4 ? ' ⚑' : ''}`;
     el('laneYouTag').textContent = `${local ? 'P1' : 'YOU'} · ${state.p1.pos}/8${state.p1.pos >= 4 ? ' ⚑' : ''}`;
+
+    el('onlineRoomBanner').classList.toggle('hidden', !isOnline);
+    if (isOnline) {
+      const code = online.state.code || '----';
+      el('onlineRoomLabel').textContent = `Live Room · ${code}`;
+    }
 
     const showingP1 = local && state.phase === 'pick2';
     const restCard = showingP1 ? state.p1.lastCard : state.p2.lastCard;
     const notice = el('restingNotice');
     if (restCard) {
       notice.classList.remove('hidden');
-      el('restingText').innerHTML = `${local ? (showingP1 ? 'P1' : 'P2') : 'Rival'} can’t play <strong>${CARDS[restCard].name}</strong> this turn`;
+      const label = local ? (showingP1 ? 'P1' : 'P2') : (isOnline ? 'Friend' : 'Rival');
+      el('restingText').innerHTML = `${label} can’t play <strong>${CARDS[restCard].name}</strong> this turn`;
     } else {
       notice.classList.add('hidden');
     }
@@ -157,6 +196,7 @@
   }
 
   function onCardTap(cardId) {
+    unlockAudio();
     if (state.phase !== 'pick1' && state.phase !== 'pick2') return;
     const active = state.phase === 'pick2' ? state.p2 : state.p1;
     if (active.lastCard === cardId) return;
@@ -175,12 +215,42 @@
   }
 
   function onPlayButton() {
+    unlockAudio();
     if (state.phase === 'reveal') {
+      if (state.mode === 'online') {
+        online.send({ type: 'nextRound', round: state.round });
+      }
       startNextRound();
       return;
     }
     if (!state.selected) return;
     sfx.play();
+
+    if (state.mode === 'online') {
+      const card = state.selected;
+      state.selected = null;
+      state.p1.picked = card;
+      state.phase = 'waiting';
+      el('p1ReadyDot').classList.remove('hidden');
+      el('verdictTitle').textContent = 'Move locked in!';
+      el('verdictDetail').textContent = 'Waiting for your friend to pick…';
+
+      if (online.state.role === 'host') {
+        net.hostPicked = card;
+        if (net.guestPicked) {
+          tryHostReveal();
+        } else {
+          online.send({ type: 'rivalReady' });
+          renderHand();
+          renderPlayButton();
+        }
+      } else {
+        online.send({ type: 'pick', card });
+        renderHand();
+        renderPlayButton();
+      }
+      return;
+    }
 
     if (state.phase === 'pick1') {
       state.p1.picked = state.selected;
@@ -193,7 +263,7 @@
       } else {
         state.p2.picked = chooseAIMove(state);
         el('p2ReadyDot').classList.remove('hidden');
-        setTimeout(revealClash, 180);
+        setTimeout(() => applyReveal(state.p1.picked, state.p2.picked), 180);
         renderHand();
         renderPlayButton();
       }
@@ -201,27 +271,43 @@
       state.p2.picked = state.selected;
       state.selected = null;
       el('p2ReadyDot').classList.remove('hidden');
-      setTimeout(revealClash, 160);
+      setTimeout(() => applyReveal(state.p1.picked, state.p2.picked), 160);
     }
   }
 
-  function revealClash() {
-    state.phase = 'reveal';
-    const a = state.p1.picked;
-    const b = state.p2.picked;
-    const res = resolvePair(a, b);
+  function tryHostReveal() {
+    if (!net.hostPicked || !net.guestPicked) return;
+    const hCard = net.hostPicked;
+    const gCard = net.guestPicked;
+    net.hostPicked = null;
+    net.guestPicked = null;
 
-    state.p1.lastCard = a;
-    state.p2.lastCard = b;
-    state.p1.history.push(a);
-    state.p2.history.push(b);
+    // Host broadcasts both cards so both phones reveal simultaneously
+    online.send({
+      type: 'reveal',
+      hostCard: hCard,
+      guestCard: gCard,
+      round: state.round
+    });
+    applyReveal(hCard, gCard);
+  }
+
+  // `myCard` is always rendered in the bottom (Blue) lane, `rivalCard` in the top (Red) lane
+  function applyReveal(myCard, rivalCard) {
+    state.phase = 'reveal';
+    const res = resolvePair(myCard, rivalCard);
+
+    state.p1.lastCard = myCard;
+    state.p2.lastCard = rivalCard;
+    state.p1.history.push(myCard);
+    state.p2.history.push(rivalCard);
 
     const p1Back = el('p1CardBack');
     const p2Back = el('p2CardBack');
     p1Back.className = `flip-face flip-back ${res.winner === 'a' ? 'win-ring' : res.winner === 'b' ? 'lose-ring' : ''}`;
     p2Back.className = `flip-face flip-back ${res.winner === 'b' ? 'win-ring' : res.winner === 'a' ? 'lose-ring' : ''}`;
-    p1Back.innerHTML = renderMiniCard(a);
-    p2Back.innerHTML = renderMiniCard(b);
+    p1Back.innerHTML = renderMiniCard(myCard);
+    p2Back.innerHTML = renderMiniCard(rivalCard);
     sfx.flip();
     el('p1FlipCard').classList.add('is-revealed');
     el('p2FlipCard').classList.add('is-revealed');
@@ -238,8 +324,8 @@
 
     const p1Anim = res.aDelta < 0 ? 'char-hit' : (state.p1.pos >= 8 ? 'char-jump' : (res.aDelta > 0 ? 'char-run' : ''));
     const p2Anim = res.bDelta < 0 ? 'char-hit' : (state.p2.pos >= 8 ? 'char-jump' : (res.bDelta > 0 ? 'char-run' : ''));
-    updateActor('p1', a, p1Anim);
-    updateActor('p2', b, p2Anim);
+    updateActor('p1', myCard, p1Anim);
+    updateActor('p2', rivalCard, p2Anim);
 
     setTimeout(() => {
       el('p1Actor').classList.remove('char-run');
@@ -264,6 +350,8 @@
 
     let title = res.headline;
     let detail = res.sub;
+    const rivalLabel = state.mode === 'online' ? 'Friend' : 'Rival';
+
     if (p1Scored && p2Scored) {
       state.p1.score++;
       state.p2.score++;
@@ -280,7 +368,7 @@
       sfx.score();
     } else if (p2Scored) {
       state.p2.score++;
-      title = state.mode === 'local' ? 'PLAYER 2 SCORES!' : 'RIVAL SCORED!';
+      title = state.mode === 'local' ? 'PLAYER 2 SCORES!' : `${rivalLabel.toUpperCase()} SCORED!`;
       detail = 'New flag race next';
       spawnConfetti(27);
       sfx.lose();
@@ -300,6 +388,7 @@
   }
 
   function startNextRound() {
+    if (state.phase === 'pick1' || state.phase === 'over') return;
     if (state.pendingCapture) {
       state.p1.pos = 0;
       state.p2.pos = 0;
@@ -312,6 +401,8 @@
     state.selected = null;
     state.p1.picked = null;
     state.p2.picked = null;
+    net.hostPicked = null;
+    net.guestPicked = null;
 
     el('p1FlipCard').classList.remove('is-revealed');
     el('p2FlipCard').classList.remove('is-revealed');
@@ -326,53 +417,76 @@
     state.phase = 'over';
     const tie = state.p1.score === state.p2.score;
     const p1Won = state.p1.score > state.p2.score;
+    const otherName = state.mode === 'online' ? 'FRIEND WINS' : 'RIVAL WINS';
     el('matchTitle').textContent = tie
       ? 'DRAW!'
       : state.mode === 'local'
         ? (p1Won ? 'PLAYER 1 WINS!' : 'PLAYER 2 WINS!')
-        : (p1Won ? 'YOU WIN!' : 'RIVAL WINS');
+        : (p1Won ? 'YOU WIN!' : otherName);
     el('matchStats').textContent = `${state.p1.score} – ${state.p2.score} captures in ${state.round} rounds`;
     el('matchModal').classList.remove('hidden');
     renderPlayButton();
   }
 
-  function startMatch() {
+  function beginMatchScreen() {
     state.round = 1;
     state.phase = 'pick1';
     state.pendingCapture = false;
     state.selected = null;
     state.p1 = { pos: 0, score: 0, lastCard: null, picked: null, history: [] };
     state.p2 = { pos: 0, score: 0, lastCard: null, picked: null, history: [] };
+    net.hostPicked = null;
+    net.guestPicked = null;
 
     el('homeScreen').classList.add('hidden');
     el('gameScreen').classList.remove('hidden');
+    el('onlineModal').classList.add('hidden');
     el('matchModal').classList.add('hidden');
     el('passCurtain').classList.add('hidden');
+    el('disconnectModal').classList.add('hidden');
     el('p1FlipCard').classList.remove('is-revealed');
     el('p2FlipCard').classList.remove('is-revealed');
     el('p1ReadyDot').classList.add('hidden');
     el('p2ReadyDot').classList.add('hidden');
     el('p1SlotLabel').textContent = state.mode === 'local' ? 'P1' : 'YOU';
-    el('p2SlotLabel').textContent = state.mode === 'local' ? 'P2' : 'AI';
+    el('p2SlotLabel').textContent = state.mode === 'local' ? 'P2' : (state.mode === 'online' ? 'FRIEND' : 'AI');
     el('verdictTitle').textContent = state.mode === 'local' ? 'Player 1: pick a card' : 'Pick a card below';
     el('verdictDetail').textContent = 'Tap a move to preview on your runner';
     sfx.play();
     renderAll();
   }
 
-  function goHome() {
+  function startLocalOrAI() {
+    unlockAudio();
+    if (online.state.connected) online.leave();
+    // Restore selected offline mode from home buttons
+    const activeBtn = document.querySelector('.home-mode.is-active');
+    state.mode = activeBtn ? activeBtn.dataset.homeMode : 'ai';
+    beginMatchScreen();
+  }
+
+  function goHome(leaveOnline = true) {
+    if (leaveOnline) online.leave();
     el('gameScreen').classList.add('hidden');
     el('matchModal').classList.add('hidden');
     el('passCurtain').classList.add('hidden');
+    el('disconnectModal').classList.add('hidden');
     el('homeScreen').classList.remove('hidden');
     syncHomePills();
   }
 
   function syncHomePills() {
-    document.querySelectorAll('.home-mode').forEach((b) => b.classList.toggle('is-active', b.dataset.homeMode === state.mode));
+    const modeForPills = state.mode === 'online' ? 'ai' : state.mode;
+    document.querySelectorAll('.home-mode').forEach((b) => b.classList.toggle('is-active', b.dataset.homeMode === modeForPills));
     document.querySelectorAll('.home-diff').forEach((b) => b.classList.toggle('is-active', b.dataset.homeDiff === state.diff));
     document.querySelectorAll('.home-goal').forEach((b) => b.classList.toggle('is-active', Number(b.dataset.homeGoal) === state.goal));
-    el('homeDiffRow').classList.toggle('hidden', state.mode !== 'ai');
+    el('homeDiffRow').classList.toggle('hidden', modeForPills !== 'ai');
+  }
+
+  function setOnlineStatus(text, kind = '') {
+    const node = el('onlineStatus');
+    node.textContent = text;
+    node.className = 'online-status' + (kind ? ` is-${kind}` : '');
   }
 
   function buildGuide() {
@@ -393,11 +507,99 @@
     }).join('');
   }
 
-  // Event bindings
-  el('btnStartGame').addEventListener('click', startMatch);
-  el('btnBackHome').addEventListener('click', goHome);
-  el('btnMatchMenu').addEventListener('click', goHome);
-  el('btnRematch').addEventListener('click', startMatch);
+  // ---------- PeerJS Online Callbacks ----------
+  online.setHandlers({
+    status({ text }) {
+      setOnlineStatus(text);
+    },
+    hosting({ code }) {
+      el('hostPanel').classList.remove('hidden');
+      el('roomCodeDisplay').textContent = code;
+      el('hostWaitText').textContent = 'Waiting for your friend to join…';
+      el('btnShareRoom').classList.toggle('hidden', typeof navigator.share !== 'function');
+      setOnlineStatus(`Room ${code} is live! Share the link or code.`, 'ok');
+    },
+    connected({ role, code }) {
+      state.mode = 'online';
+      setOnlineStatus(`Connected in room ${code}! Starting…`, 'ok');
+      if (role === 'host') {
+        net.roomGoal = state.goal;
+        online.send({ type: 'start', goal: state.goal });
+        beginMatchScreen();
+      }
+      // Guest waits briefly for host's 'start' packet so goal count matches
+    },
+    message(msg) {
+      if (msg.type === 'full') {
+        setOnlineStatus('That room already has 2 players.', 'error');
+        online.leave();
+        return;
+      }
+      if (msg.type === 'start') {
+        state.mode = 'online';
+        state.goal = Number(msg.goal) || 2;
+        beginMatchScreen();
+        return;
+      }
+      if (msg.type === 'rivalReady') {
+        el('p2ReadyDot').classList.remove('hidden');
+        if (state.phase === 'pick1') {
+          el('verdictDetail').textContent = 'Friend is ready — pick your card!';
+        }
+        return;
+      }
+      if (msg.type === 'pick' && online.state.role === 'host') {
+        net.guestPicked = msg.card;
+        el('p2ReadyDot').classList.remove('hidden');
+        if (net.hostPicked) {
+          tryHostReveal();
+        } else {
+          el('verdictDetail').textContent = 'Friend is ready — pick your card!';
+        }
+        return;
+      }
+      if (msg.type === 'reveal' && online.state.role === 'guest') {
+        // Guest sees its own card at bottom (p1) and Host's card at top (p2)
+        applyReveal(msg.guestCard, msg.hostCard);
+        return;
+      }
+      if (msg.type === 'nextRound') {
+        if (state.phase === 'reveal' && state.round === msg.round) {
+          startNextRound();
+        }
+        return;
+      }
+      if (msg.type === 'rematch') {
+        beginMatchScreen();
+      }
+    },
+    disconnected({ reason }) {
+      if (!el('gameScreen').classList.contains('hidden') && state.mode === 'online') {
+        el('disconnectText').textContent = reason || 'Your friend left the match.';
+        el('disconnectModal').classList.remove('hidden');
+      } else {
+        setOnlineStatus(reason || 'Disconnected.', 'error');
+      }
+    },
+    error({ message }) {
+      setOnlineStatus(message, 'error');
+    }
+  });
+
+  // ---------- Event Listeners ----------
+  el('btnStartGame').addEventListener('click', startLocalOrAI);
+  el('btnBackHome').addEventListener('click', () => goHome(true));
+  el('btnMatchMenu').addEventListener('click', () => goHome(true));
+  el('btnDisconnectMenu').addEventListener('click', () => goHome(true));
+
+  el('btnRematch').addEventListener('click', () => {
+    unlockAudio();
+    if (state.mode === 'online') {
+      online.send({ type: 'rematch' });
+    }
+    beginMatchScreen();
+  });
+
   el('btnPlayCard').addEventListener('click', onPlayButton);
 
   el('btnPassReady').addEventListener('click', () => {
@@ -411,45 +613,124 @@
   });
 
   document.querySelectorAll('.home-mode').forEach((b) => {
-    b.addEventListener('click', () => { state.mode = b.dataset.homeMode; syncHomePills(); sfx.tap(); });
+    b.addEventListener('click', () => {
+      unlockAudio();
+      state.mode = b.dataset.homeMode;
+      syncHomePills();
+      sfx.tap();
+    });
   });
   document.querySelectorAll('.home-diff').forEach((b) => {
-    b.addEventListener('click', () => { state.diff = b.dataset.homeDiff; syncHomePills(); sfx.tap(); });
+    b.addEventListener('click', () => {
+      unlockAudio();
+      state.diff = b.dataset.homeDiff;
+      syncHomePills();
+      sfx.tap();
+    });
   });
   document.querySelectorAll('.home-goal').forEach((b) => {
-    b.addEventListener('click', () => { state.goal = Number(b.dataset.homeGoal); syncHomePills(); sfx.tap(); });
+    b.addEventListener('click', () => {
+      unlockAudio();
+      state.goal = Number(b.dataset.homeGoal);
+      syncHomePills();
+      sfx.tap();
+    });
   });
 
+  // Independent SFX & Music toggles
   el('btnMute').addEventListener('click', () => {
-    const isMuted = toggleMute();
-    el('iconSoundOn').classList.toggle('hidden', isMuted);
-    el('iconSoundOff').classList.toggle('hidden', !isMuted);
+    audio.toggleMute();
+    syncAudioUI();
+  });
+  el('btnMusic').addEventListener('click', () => {
+    audio.toggleMusic();
+    syncAudioUI();
+  });
+  el('btnHomeMusic').addEventListener('click', () => {
+    audio.toggleMusic();
+    syncAudioUI();
   });
 
-  const openGuide = () => el('guideModal').classList.remove('hidden');
-  const openOnline = () => el('onlineModal').classList.remove('hidden');
+  // Rules Modal
+  const openGuide = () => { unlockAudio(); el('guideModal').classList.remove('hidden'); };
   el('btnGuide').addEventListener('click', openGuide);
   el('btnHomeGuide').addEventListener('click', openGuide);
   el('btnCloseGuide').addEventListener('click', () => el('guideModal').classList.add('hidden'));
   el('guideModal').addEventListener('click', (e) => { if (e.target === el('guideModal')) el('guideModal').classList.add('hidden'); });
 
-  el('btnHomeOnline').addEventListener('click', openOnline);
-  el('btnCloseOnline').addEventListener('click', () => el('onlineModal').classList.add('hidden'));
-  el('onlineModal').addEventListener('click', (e) => { if (e.target === el('onlineModal')) el('onlineModal').classList.add('hidden'); });
-  el('btnNewCode').addEventListener('click', () => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    el('roomCodeDisplay').textContent = Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+  // Online Modal
+  el('btnHomeOnline').addEventListener('click', () => {
+    unlockAudio();
+    el('onlineModal').classList.remove('hidden');
   });
-  el('btnCopyCode').addEventListener('click', () => {
-    const code = el('roomCodeDisplay').textContent;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(`https://flagbluff.app/room/${code}`).catch(() => {});
+  el('btnCloseOnline').addEventListener('click', () => {
+    el('onlineModal').classList.add('hidden');
+    if (online.state.role === 'host' && !online.state.connected) {
+      online.leave();
+      el('hostPanel').classList.add('hidden');
+      setOnlineStatus('Peer-to-peer WebRTC via PeerJS · Keep this tab open while playing');
     }
   });
+  el('onlineModal').addEventListener('click', (e) => {
+    if (e.target === el('onlineModal')) el('btnCloseOnline').click();
+  });
+
+  el('btnCreateRoom').addEventListener('click', () => {
+    unlockAudio();
+    online.createRoom();
+  });
+
+  el('btnCopyCode').addEventListener('click', () => {
+    const link = online.getInviteUrl();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(link).then(() => {
+        setOnlineStatus('Invite link copied! Paste & text it to your friend.', 'ok');
+      }).catch(() => {
+        setOnlineStatus(`Share this link: ${link}`, 'ok');
+      });
+    } else {
+      setOnlineStatus(`Share this link: ${link}`, 'ok');
+    }
+    sfx.tap();
+  });
+
+  el('btnShareRoom').addEventListener('click', () => {
+    const link = online.getInviteUrl();
+    if (navigator.share) {
+      navigator.share({
+        title: 'Flagbluff — Join my match!',
+        text: `Play Flagbluff with me! Room code: ${online.state.code}`,
+        url: link
+      }).catch(() => {});
+    }
+  });
+
+  el('btnJoinRoom').addEventListener('click', () => {
+    unlockAudio();
+    const code = el('joinInput').value;
+    online.joinRoom(code);
+  });
+
+  el('joinInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') el('btnJoinRoom').click();
+  });
+
+  // Auto-open & prefill Join modal when someone taps a texted ?room=CODE link
+  function checkInviteParam() {
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = online.cleanCode(params.get('room'));
+    if (roomParam.length === 4) {
+      el('joinInput').value = roomParam;
+      el('onlineModal').classList.remove('hidden');
+      setOnlineStatus(`Invite detected for room ${roomParam}! Tap JOIN to play.`, 'ok');
+    }
+  }
 
   // Boot
   el('heroBlue').innerHTML = runnerSVG('blue', false, 'sprint');
   el('heroRed').innerHTML = runnerSVG('red', false, 'guard');
   buildGuide();
   syncHomePills();
+  syncAudioUI();
+  checkInviteParam();
 })(window.Flagbluff);

@@ -1,24 +1,29 @@
 # Flagbluff — Mobile Card CTF
 
-A fast, portrait-first Capture the Flag card game with animated runners, simultaneous card flips, adaptive AI, and local 2-player Pass & Play. No joystick or keyboard required—zero external frameworks or build step!
+A fast, portrait-first Capture the Flag card game with animated runners, simultaneous card flips, live **2-phone online rooms (PeerJS/WebRTC)**, adaptive AI, local Pass & Play, and a synthesized Web Audio music groove. No joystick or build step required!
+
+## Live Link
+
+Play directly on your phone or desktop:
+
+https://emanuel1806.github.io/flagbluff/
+
+## Features
+
+- **Play Online (2 Phones):** Tap **PLAY ONLINE (2 PHONES)** → **CREATE ROOM**, then copy/text the invite link (`?room=CODE`). Both players pick secretly, and cards flip simultaneously on both phones (each player always sees themselves as the Blue runner on the bottom lane!).
+- **Background Music & SFX:** Upbeat 116 BPM Web Audio arcade groove + card clash sound effects, with separate **Music (♪)** and **SFX** mute toggles saved to `localStorage`.
+- **vs AI & 2-Player Local:** Choose *Easy*, *Smart*, or *Hard* AI, or play on one shared phone with a privacy curtain.
 
 ## Project Structure
 
-- `index.html` — App screens (Home, Arena, Cards, Modals)
-- `styles.css` — Light/dark theme tokens, turf pitch, character animations, 3D card flips
+- `index.html` — App screens (Home, Arena, Cards, Online Room & Rules modals)
+- `styles.css` — Pure standalone CSS (light/dark theme, turf pitch, animations, online UI)
 - `src/cards.js` — Card definitions, balanced 5×5 matchup matrix, SVG runner sprites
-- `src/audio.js` — Synthesized Web Audio sound effects (zero audio files)
+- `src/audio.js` — Synthesized Web Audio background music loop and SFX
 - `src/ai.js` — Easy, Smart, and Hard (Ruthless) AI logic
-- `src/main.js` — Game state, animations, and touch/click handlers
+- `src/online.js` — PeerJS WebRTC room-code multiplayer wrapper
+- `src/main.js` — Game state, online sync, animations, and touch/click handlers
 - `manifest.json` — PWA metadata for mobile "Add to Home Screen"
-
-## How to Run Locally
-
-Open `index.html` directly in any browser (works offline via `file://`), or serve the folder with any static server:
-
-```bash
-python3 -m http.server 8000
-```
 
 ## Card Rules
 
@@ -34,6 +39,6 @@ Each card beats **2**, loses to **2**, and ties itself. Your last played card re
 
 Reach **4** to grab the flag onto your runner's back, then reach **8** to capture it and score!
 
-## Next Step: Live Online Multiplayer
+## Note on PeerJS Multiplayer
 
-The `Online Room (Preview)` button shows the 4-letter room code UI. To connect two phones live across the internet, add a small room state backend with **PartyKit**, **Supabase Realtime**, or **Firebase** that collects both players' secret picks and reveals them simultaneously.
+Rooms connect peer-to-peer over WebRTC using PeerJS's free public signaling broker—zero accounts or servers required. Both players should keep the browser tab open while playing. On rare strict corporate/cellular NAT networks where direct P2P is blocked, you can later swap `src/online.js` for Firebase Realtime Database or Supabase Realtime.

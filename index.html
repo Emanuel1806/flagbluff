@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="description" content="Flagbluff — a snappy mobile card & bluff Capture the Flag game. Outsmart your rival with secret cards, grab the flag, and race it home." />
+  <meta name="description" content="Flagbluff — a snappy mobile card & bluff Capture the Flag game with live 2-phone room-code multiplayer, AI, and synthesized arcade music." />
   <meta name="theme-color" content="#141821" />
   <title>Flagbluff — Mobile Card CTF</title>
   <link rel="manifest" href="manifest.json" />
@@ -13,6 +13,15 @@
 
   <!-- ==================== HOME / START SCREEN ==================== -->
   <main id="homeScreen" class="app-shell home-screen anim-pop">
+    <!-- Top tiny sound/music bar -->
+    <div class="home-topbar">
+      <button id="btnHomeMusic" type="button" class="chip-btn chip-audio" title="Toggle Music">
+        <span class="music-glyph">♪</span>
+        <span id="homeMusicLabel">Music On</span>
+      </button>
+      <button id="btnHomeGuide" type="button" class="chip-btn">Rules (?)</button>
+    </div>
+
     <!-- Live Preview Stadium Header -->
     <div class="pitch pitch-hero" aria-hidden="true">
       <div class="pitch-chalk-start"></div>
@@ -39,12 +48,19 @@
       </p>
     </div>
 
-    <button id="btnStartGame" type="button" class="btn-primary btn-hero play-glow">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <polygon points="6 4 20 12 6 20 6 4" />
-      </svg>
-      PLAY
-    </button>
+    <div class="home-cta-group">
+      <button id="btnStartGame" type="button" class="btn-primary btn-hero play-glow">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <polygon points="6 4 20 12 6 20 6 4" />
+        </svg>
+        PLAY
+      </button>
+
+      <button id="btnHomeOnline" type="button" class="btn-online">
+        <span class="status-dot"></span>
+        PLAY ONLINE (2 PHONES)
+      </button>
+    </div>
 
     <div class="panel setup-panel">
       <div class="grid-2">
@@ -62,15 +78,6 @@
         <button data-home-goal="3" type="button" class="option-btn option-sm home-goal">First to 3</button>
       </div>
     </div>
-
-    <div class="home-links">
-      <button id="btnHomeGuide" type="button" class="link-btn">Card Rules (?)</button>
-      <span class="dot-sep">•</span>
-      <button id="btnHomeOnline" type="button" class="link-btn link-online">
-        <span class="status-dot"></span>
-        Online Room (Preview)
-      </button>
-    </div>
   </main>
 
   <!-- ==================== ACTIVE GAME SCREEN ==================== -->
@@ -85,8 +92,10 @@
       </div>
 
       <div class="topbar-actions">
-        <button id="btnGuide" type="button" class="icon-btn" title="Card Rules">?</button>
-        <button id="btnMute" type="button" class="icon-btn" title="Toggle Sound">
+        <button id="btnMusic" type="button" class="icon-btn" title="Toggle Music">
+          <span id="iconMusic" class="music-glyph">♪</span>
+        </button>
+        <button id="btnMute" type="button" class="icon-btn" title="Toggle Sound Effects">
           <svg id="iconSoundOn" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
             <path d="M15.5 8.5a5 5 0 0 1 0 7" />
@@ -97,8 +106,14 @@
             <line x1="17" y1="9" x2="23" y2="15" />
           </svg>
         </button>
+        <button id="btnGuide" type="button" class="icon-btn" title="Card Rules">?</button>
       </div>
     </header>
+
+    <div id="onlineRoomBanner" class="online-room-banner hidden">
+      <span class="status-dot"></span>
+      <span id="onlineRoomLabel">Live Room · K7Q2</span>
+    </div>
 
     <section class="arena-section">
       <div class="arena-labels">
@@ -225,31 +240,64 @@
     </div>
   </div>
 
-  <!-- ==================== ONLINE ROOM PREVIEW MODAL ==================== -->
+  <!-- ==================== LIVE ONLINE ROOM MODAL ==================== -->
   <div id="onlineModal" class="modal-backdrop hidden">
     <div class="modal-card anim-pop">
       <div class="modal-header">
-        <h2 class="modal-title">Online Room Code</h2>
+        <h2 class="modal-title">Play Online (2 Phones)</h2>
         <button id="btnCloseOnline" type="button" class="close-btn">✕</button>
       </div>
-      <div class="notice-warning">
-        <strong>UI Preview:</strong> Connecting two phones live needs a small backend (PartyKit, Supabase Realtime, or Firebase).
-      </div>
+
+      <!-- Create / Host View -->
       <div class="room-box">
-        <div class="modal-text">Share this code</div>
-        <div id="roomCodeDisplay" class="room-code">K7Q2</div>
-        <div class="room-actions">
-          <button id="btnNewCode" type="button" class="chip-btn">New</button>
-          <button id="btnCopyCode" type="button" class="btn-primary btn-sm">Copy Link</button>
+        <div class="modal-text">Start a live room &amp; text the link to your friend</div>
+        <button id="btnCreateRoom" type="button" class="btn-primary btn-modal">
+          CREATE ROOM
+        </button>
+
+        <div id="hostPanel" class="host-panel hidden">
+          <div id="roomCodeDisplay" class="room-code">----</div>
+          <div class="room-actions">
+            <button id="btnCopyCode" type="button" class="btn-primary btn-sm">Copy Invite Link</button>
+            <button id="btnShareRoom" type="button" class="chip-btn hidden">Share</button>
+          </div>
+          <div class="waiting-row">
+            <span class="status-dot pulse-dot"></span>
+            <span id="hostWaitText">Waiting for your friend to join…</span>
+          </div>
         </div>
+      </div>
+
+      <!-- Join View -->
+      <div class="join-box">
+        <div class="modal-text">Or enter your friend’s 4-letter code</div>
+        <div class="join-row">
+          <input id="joinInput" class="code-input" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" />
+          <button id="btnJoinRoom" type="button" class="btn-primary btn-join">JOIN</button>
+        </div>
+      </div>
+
+      <div id="onlineStatus" class="online-status">
+        Peer-to-peer WebRTC via PeerJS · Keep this tab open while playing
       </div>
     </div>
   </div>
 
-  <!-- Ordered classic scripts so index.html works both via file:// and any web host -->
+  <!-- ==================== DISCONNECT MODAL ==================== -->
+  <div id="disconnectModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-center anim-pop">
+      <h2 class="modal-title">Connection Ended</h2>
+      <p id="disconnectText" class="modal-text">Your rival left the match.</p>
+      <button id="btnDisconnectMenu" type="button" class="btn-primary btn-modal">Back to Menu</button>
+    </div>
+  </div>
+
+  <!-- PeerJS WebRTC broker client for zero-backend 2-phone rooms -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="src/cards.js"></script>
   <script src="src/audio.js"></script>
   <script src="src/ai.js"></script>
+  <script src="src/online.js"></script>
   <script src="src/main.js"></script>
 </body>
 </html>
